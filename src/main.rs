@@ -310,7 +310,9 @@ use winapi::um::processthreadsapi::{
     InitializeProcThreadAttributeList, UpdateProcThreadAttribute, PROCESS_INFORMATION,
 };
 use winapi::um::synchapi::WaitForSingleObject;
-use winapi::um::winbase::{EXTENDED_STARTUPINFO_PRESENT, INFINITE, STARTUPINFOEXW};
+use winapi::um::winbase::{
+    CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE, STARTUPINFOEXW,
+};
 use winapi::um::wincon::COORD;
 use winapi::um::wincontypes::HPCON;
 
@@ -558,6 +560,21 @@ fn run_conpty(shell: &str, cols: i16, rows: i16) -> io::Result<()> {
 
         let mut cmd: Vec<u16> = cmd_string.encode_utf16().chain(std::iter::once(0)).collect();
 
+        // Build an explicit environment block so we can override TERM. Emacs
+        // sets TERM=dumb on processes it spawns, which cascades into the shell
+        // we start under ConPTY and disables colors / TUIs. Replace it with a
+        // value that advertises a real VT-capable terminal.
+        let mut env_pairs: Vec<(String, String)> = std::env::vars()
+            .filter(|(k, _)| !k.eq_ignore_ascii_case("TERM"))
+            .collect();
+        env_pairs.push(("TERM".to_string(), "xterm-256color".to_string()));
+        let mut env_block: Vec<u16> = Vec::new();
+        for (k, v) in &env_pairs {
+            env_block.extend(format!("{}={}", k, v).encode_utf16());
+            env_block.push(0);
+        }
+        env_block.push(0);
+
         // Create the process
         if CreateProcessW(
             null_mut(),
@@ -565,8 +582,8 @@ fn run_conpty(shell: &str, cols: i16, rows: i16) -> io::Result<()> {
             null_mut(),
             null_mut(),
             FALSE,
-            EXTENDED_STARTUPINFO_PRESENT,
-            null_mut(),
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+            env_block.as_mut_ptr() as *mut _,
             null_mut(),
             &mut si.StartupInfo,
             &mut pi,
