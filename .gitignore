@@ -1,0 +1,6 @@
+/target
+/target-alt
+/.claude
+*.log
+clipboard*.png
+snap*.txt
